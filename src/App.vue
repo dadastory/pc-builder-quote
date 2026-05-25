@@ -13,8 +13,21 @@ import {
   XCircle,
 } from 'lucide-vue-next';
 
+/**
+ * @typedef {Object} Part
+ * @property {string} id
+ * @property {string} category
+ * @property {string} name
+ * @property {string} spec
+ * @property {number} qty
+ * @property {number} price
+ */
+
+/** @type {import('vue').Ref<HTMLElement | null>} */
 const quoteRef = ref(null);
+/** @type {import('vue').Ref<HTMLInputElement | null>} */
 const fileInput = ref(null);
+/** @type {import('vue').Ref<boolean>} */
 const exporting = ref(false);
 
 const categories = [
@@ -63,12 +76,18 @@ const state = reactive({
     serviceFee: 0,
     currency: '¥',
   },
-  parts: createPresetParts(),
 });
 
-const subtotal = computed(() =>
-  state.parts.reduce((sum, part) => sum + normalizedNumber(part.qty) * normalizedNumber(part.price), 0)
-);
+/** @type {import('vue').Ref<Part[]>} */
+const parts = ref(createPresetParts());
+
+const subtotal = computed(() => {
+  let sum = 0;
+  for (const part of parts.value) {
+    sum += normalizedNumber(part.qty) * normalizedNumber(part.price);
+  }
+  return sum;
+});
 const total = computed(() => subtotal.value + normalizedNumber(state.settings.serviceFee));
 
 function createEmptyMeta() {
@@ -119,7 +138,7 @@ function money(value) {
 }
 
 function addPart(part = {}) {
-  state.parts.push(createPart({
+  parts.value = parts.value.concat(createPart({
     category: '其他',
     name: '',
     spec: '',
@@ -130,16 +149,15 @@ function addPart(part = {}) {
 }
 
 function addAllRequiredParts() {
-  state.parts.push(...requiredPresets.map(createPart));
+  parts.value = parts.value.concat(requiredPresets.map(createPart));
 }
 
 function removePart(id) {
-  const index = state.parts.findIndex((part) => part.id === id);
-  if (index !== -1) state.parts.splice(index, 1);
+  parts.value = parts.value.filter((part) => part.id !== id);
 }
 
 function resetToRequiredParts() {
-  state.parts.splice(0, state.parts.length, ...createPresetParts());
+  parts.value = createPresetParts();
   state.settings.serviceFee = 0;
 }
 
@@ -150,12 +168,17 @@ function clearAll() {
     notes: '',
   });
   state.settings.serviceFee = 0;
-  state.parts.splice(0, state.parts.length);
+  parts.value = [];
 }
 
 async function captureQuote() {
   await nextTick();
-  return html2canvas(quoteRef.value, {
+  const quoteElement = quoteRef.value;
+  if (!quoteElement) {
+    return null;
+  }
+
+  return html2canvas(quoteElement, {
     backgroundColor: '#ffffff',
     scale: 2,
     useCORS: true,
@@ -166,6 +189,7 @@ async function exportPng() {
   exporting.value = true;
   try {
     const canvas = await captureQuote();
+    if (!canvas) return;
     const link = document.createElement('a');
     link.download = `${state.meta.quoteNo || '电脑报价单'}.png`;
     link.href = canvas.toDataURL('image/png');
@@ -179,6 +203,7 @@ async function exportPdf() {
   exporting.value = true;
   try {
     const canvas = await captureQuote();
+    if (!canvas) return;
     const image = canvas.toDataURL('image/png');
     const pdf = new jsPDF('p', 'mm', 'a4');
     const pageWidth = pdf.internal.pageSize.getWidth();
@@ -210,7 +235,7 @@ function exportConfig() {
     exportedAt: new Date().toISOString(),
     meta: state.meta,
     settings: state.settings,
-    parts: state.parts,
+    parts: parts.value,
   }, null, 2);
   const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
   const link = document.createElement('a');
@@ -228,13 +253,16 @@ function importConfig(event) {
   reader.onload = () => {
     try {
       const data = JSON.parse(reader.result);
-      if (!Array.isArray(data.parts)) throw new Error('配置文件缺少配件列表');
+      if (!Array.isArray(data.parts)) {
+        alert('导入失败：配置文件缺少配件列表');
+        return;
+      }
       Object.assign(state.meta, createEmptyMeta(), data.meta || {});
       Object.assign(state.settings, { serviceFee: 0, currency: '¥' }, data.settings || {});
-      state.parts.splice(0, state.parts.length, ...data.parts.map((part) => ({
+      parts.value = data.parts.map((part) => ({
         ...createPart(part),
         id: part.id || createId(),
-      })));
+      }));
     } catch (error) {
       alert(`导入失败：${error.message}`);
     } finally {
@@ -318,8 +346,8 @@ function importConfig(event) {
             </button>
           </div>
 
-          <div v-if="state.parts.length" class="part-editor-list">
-            <article v-for="part in state.parts" :key="part.id" class="part-editor">
+          <div v-if="parts.length" class="part-editor-list">
+            <article v-for="part in parts" :key="part.id" class="part-editor">
               <select v-model="part.category" class="part-category" aria-label="配件类型">
                 <option v-for="category in categories" :key="category" :value="category">{{ category }}</option>
               </select>
@@ -423,10 +451,10 @@ function importConfig(event) {
               </tr>
             </thead>
             <tbody>
-              <tr v-if="!state.parts.length">
+              <tr v-if="!parts.length">
                 <td colspan="6" class="table-empty">暂无配件</td>
               </tr>
-              <tr v-for="part in state.parts" :key="part.id">
+              <tr v-for="part in parts" :key="part.id">
                 <td><span class="type-pill">{{ part.category }}</span></td>
                 <td class="model-cell">{{ part.name || '-' }}</td>
                 <td>{{ part.spec || '-' }}</td>
