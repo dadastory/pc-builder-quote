@@ -84,13 +84,22 @@ function createEmptyMeta() {
 
 function createPart(part) {
   return {
-    id: crypto.randomUUID(),
+    id: createId(),
     category: part.category || '其他',
     name: part.name || '',
     spec: part.spec || '',
     qty: normalizedNumber(part.qty) || 1,
     price: normalizedNumber(part.price),
   };
+}
+
+function createId() {
+  if (globalThis.crypto?.randomUUID) {
+    return globalThis.crypto.randomUUID();
+  }
+
+  const randomPart = Math.random().toString(36).slice(2, 10);
+  return `part-${Date.now().toString(36)}-${randomPart}`;
 }
 
 function createPresetParts() {
@@ -222,7 +231,10 @@ function importConfig(event) {
       if (!Array.isArray(data.parts)) throw new Error('配置文件缺少配件列表');
       Object.assign(state.meta, createEmptyMeta(), data.meta || {});
       Object.assign(state.settings, { serviceFee: 0, currency: '¥' }, data.settings || {});
-      state.parts.splice(0, state.parts.length, ...data.parts.map(createPart));
+      state.parts.splice(0, state.parts.length, ...data.parts.map((part) => ({
+        ...createPart(part),
+        id: part.id || createId(),
+      })));
     } catch (error) {
       alert(`导入失败：${error.message}`);
     } finally {
